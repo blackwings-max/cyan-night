@@ -17,8 +17,14 @@ export type LanguageState = {
   manual: 'cs' | 'en' | null
 }
 
+/** Co se při startu nevykreslilo, protože session ještě neměla připojenou aplikaci; dodělá se při session.attach. */
+export type PendingState = {
+  theme: boolean
+  pane: boolean
+}
+
 declare module 'claude-code' {
   interface PluginState {
-    'cyan-night': { stats: Shaped<Stats>; language: Shaped<LanguageState> }
+    'cyan-night': { stats: Shaped<Stats>; language: Shaped<LanguageState>; pending: Shaped<PendingState> }
   }
 }

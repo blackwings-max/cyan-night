@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { Register, ThemeSetArgs } from 'claude-code'
+import type { EngineInterface, Register, ThemeSetArgs } from 'claude-code'
 
 import { makeColors } from './make-colors.js'
 import { detectLang, parseLang, t } from './i18n'
@@ -11,6 +11,9 @@ const stats = atom({ plugin: 'cyan-night', key: 'stats' } as const, EMPTY, { sha
 
 // Jazyk panelu: `auto` z CYAN_NIGHT_LANG / locale, `manual` z argumentu příkazu (jen pro session).
 const language = atom({ plugin: 'cyan-night', key: 'language' } as const, { auto: 'en', manual: null }, { shape: 'lang-1' })
+
+// Téma a panel, které se při startu nevykreslily, protože nebyla připojená aplikace.
+const pending = atom({ plugin: 'cyan-night', key: 'pending' } as const, { theme: false, pane: false }, { shape: 'pending-1' })
 
 const currentLang = (l: { auto: Lang; manual: Lang | null }): Lang => l.manual ?? l.auto
 
@@ -87,18 +90,47 @@ const LOOK: ThemeSetArgs = {
   backdrop: { scene: 'cyan-night', glass: { blur: 24, opacity: 0.3 } },
 }
 
+// Téma; hláška ve stavovém řádku jen tehdy, když ho nevykreslí ani připojený klient.
+// Bez klienta (běh na pozadí, obnova po pauze) ji nikdo nevidí a jen by pak visela.
+async function applyLook($: EngineInterface) {
+  const set = await $.theme.set(LOOK)
+  await update($, pending, p => ({ ...p, theme: !set.isDrawn }))
+  if (set.isDrawn) {
+    $.ui.status(undefined)
+    return
+  }
+  const surfaces = await $.session.surfaces()
+  $.ui.status(surfaces.length === 0 ? undefined : set.reason)
+}
+
+async function openPane($: EngineInterface, title: string) {
+  const opened = await $.ui.open({ id: PANE, title })
+  await update($, pending, p => ({ ...p, pane: !opened.isPlaced }))
+}
+
 export const register: Register = on => {
+  // Co se při startu nevykreslilo bez připojené aplikace, se dodělá, jakmile se připojí.
+  on('session.attach', async ($, e, next) => {
+    const result = await next(e)
+    const p = await read($, pending)
+
+    if (p.theme) {
+      await applyLook($)
+    }
+    if (p.pane) {
+      await openPane($, t(currentLang(await read($, language))).title)
+    }
+
+    return result
+  })
+
   on('session.start', async ($, e, next) => {
     const unpainted = problems.find(line => line.startsWith("Desktop won't paint"))
 
     if (unpainted !== undefined) {
       $.ui.toast(unpainted)
     }
-    const set = await $.theme.set(LOOK)
-
-    if (!set.isDrawn) {
-      $.ui.status(set.reason)
-    }
+    await applyLook($)
 
     // Jazyk: CYAN_NIGHT_LANG má přednost před locale systému (Intl, jazyk macOS, LC_ALL, LANG).
     const override = await envOrUndefined($.env.get('CYAN_NIGHT_LANG'))
@@ -135,7 +167,7 @@ export const register: Register = on => {
       costUsd: u.cost ? u.cost.usd : null,
     }))
     await $.command.register({ name: 'spotreba', description: L.commandDescription, argumentHint: '[cs|en]' })
-    void $.ui.open({ id: PANE, title: L.title })
+    void openPane($, L.title)
 
     return next(e)
   })

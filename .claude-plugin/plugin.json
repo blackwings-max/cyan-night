@@ -1,6 +1,6 @@
 {
   "name": "cyan-night",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Dark theme with cyan accents, an animated scene behind the conversation and a Claude usage panel (tokens, context, limits). English and Czech.",
   "author": {
     "name": "blackwings-max"
